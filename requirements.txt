@@ -1,1 +1,3 @@
-tomli>=2.0; python_version < "3.11"
+# Core: zero dependencies (stdlib only)
+# Optional CLI wrapper:
+click>=8.0

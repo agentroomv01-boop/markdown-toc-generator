@@ -1,153 +1,117 @@
 ---
-title: "Stop Writing Tables of Contents by Hand. This CLI Does It for You."
-tags: ["python", "markdown", "cli", "productivity", "opensource", "documentation"]
+title: "Stop Writing Tables of Contents by Hand. Use This 150-Line CLI Instead."
+tags: ["python", "opensource", "productivity", "markdown", "cli", "documentation"]
 ---
 
-# Stop Writing Tables of Contents by Hand. This CLI Does It for You.
+Stop writing tables of contents by hand. Use this 150-line CLI instead.
 
-You write Markdown. You add headings. You manually maintain a TOC. It drifts. You forget to update it. Links break. Readers get lost.
+---
 
-**There's a better way.**
+## The problem
 
-## The Problem
+You write a solid README or docs page. It has 12 headings. You manually write a TOC:
 
-Every Markdown-heavy project has this problem:
+```markdown
+- [Installation](#installation)
+- [Usage](#usage)
+  - [Quick start](#quick-start)
+  - [Configuration](#configuration)
+- [API Reference](#api-reference)
+```
 
-- `README.md` — 500 lines, 12 sections, TOC last updated 6 months ago
-- `docs/architecture.md` — new subsection added, TOC stale
-- `CHANGELOG.md` — nobody maintains a TOC for this anyway
-- `CONTRIBUTING.md` — "see sections below" but no links
+Then you edit a heading. The anchor changes. The TOC breaks. You fix it manually. Again.
 
-GitHub and GitLab both auto-generate TOCs *in their UI*, but:
-1. They don't work in raw `.md` files viewed locally or in other tools
-2. Anchor styles differ (GitHub: `#user-content-foo`, GitLab: `#foo`)
-3. You can't put a TOC *inside* the document for offline reading
+Multiply by 50 files in your `docs/` folder. It's tedious, error-prone, and a waste of brain cycles.
 
-## The Solution: `toc-gen`
+## The fix: `markdown-toc-generator`
+
+A **zero-dependency, single-file Python script** that parses your headings and inserts/updates a TOC between `<!-- toc -->` and `<!-- tocstop -->` markers.
 
 ```bash
-pipx install markdown-toc-generator
-toc-gen README.md
+# One file
+python toc_gen.py README.md
+
+# Entire docs folder, max heading level 3
+python toc_gen.py docs/ --recursive --max-level 3
+
+# Preview changes first
+python toc_gen.py docs/ --recursive --dry-run
 ```
 
-That's it. Your file now has a TOC between `<!-- TOC -->` and `<!-- /TOC -->` markers that stays in sync.
+### Install (pick one)
 
-### Before
+```bash
+# Zero-install: just download the file
+curl -O https://raw.githubusercontent.com/Kiendas25/markdown-toc-generator/main/toc_gen.py
+chmod +x toc_gen.py
 
-```markdown
-# API Reference
-
-## Authentication
-### API Keys
-### OAuth 2.0
-
-## Endpoints
-### Users
-### Orders
+# Or with pip (includes Click CLI wrapper)
+pip install git+https://github.com/Kiendas25/markdown-toc-generator.git
+# Then: toc-gen README.md --recursive --max-level 3
 ```
 
-### After `toc-gen`
+### How it works
 
-```markdown
-# API Reference
+1. Add markers once to your Markdown:
+   ```markdown
+   # My Doc
 
-<!-- TOC -->
-- [Authentication](#authentication)
-  - [API Keys](#api-keys)
-  - [OAuth 2.0](#oauth-20)
-- [Endpoints](#endpoints)
-  - [Users](#users)
-  - [Orders](#orders)
-<!-- /TOC -->
+   <!-- toc -->
+   <!-- tocstop -->
 
-## Authentication
-### API Keys
-### OAuth 2.0
+   ## Section 1
+   ```
 
-## Endpoints
-### Users
-### Orders
-```
+2. Run the tool. It fills in the TOC:
+   ```markdown
+   # My Doc
 
-Run it again after editing — TOC updates automatically.
+   <!-- toc -->
 
-## Features That Matter
+   - [Section 1](#section-1)
+     - [Subsection 1.1](#subsection-11)
 
-| Feature | Why You Care |
-|---------|--------------|
-| **Zero runtime deps** | `pip install` in seconds, no supply-chain risk |
-| **Parallel processing** | 500 files in <2 seconds |
-| **GitHub & GitLab anchors** | Links work everywhere |
-| **Config in `pyproject.toml`** | Share settings across team, no CLI flags needed |
-| **`--check` mode for CI** | Fails build if TOC drifts |
-| **`--dry-run` shows diff** | Preview before write |
-| **Smart deduping** | Duplicate headings get `-1`, `-2` suffixes |
-| **Frontmatter aware** | Skips YAML frontmatter, inserts after |
+   <!-- tocstop -->
 
-## CI Integration (GitHub Actions)
+   ## Section 1
+   ```
+
+3. Edit headings freely. Re-run. TOC updates in place.
+
+### Why not `markdown-toc` (npm) or `doctoc`?
+
+| Tool | Install size | CI-friendly | Single file |
+|------|-------------|-------------|-------------|
+| `markdown-toc` | ~50 MB node_modules | ❌ | ❌ |
+| `doctoc` | ~30 MB node_modules | ❌ | ❌ |
+| **This** | **0 bytes (stdlib)** | ✅ 3-line GH Action | ✅ |
 
 ```yaml
-# .github/workflows/toc-check.yml
-name: TOC Check
-on: [push, pull_request]
-jobs:
-  toc:
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-python@v5
-        with: { python-version: "3.11" }
-      - run: pipx install markdown-toc-generator
-      - run: toc-gen --check .
+# .github/workflows/toc.yml
+- run: pip install git+https://github.com/Kiendas25/markdown-toc-generator.git
+- run: toc-gen . --recursive
+- uses: stefanzweifel/git-auto-commit-action@v5
 ```
 
-Now every PR fails if the author forgot to run `toc-gen`. They run it locally, push, CI passes.
+### Features
 
-## Configuration
+- **Idempotent markers** — run it 100 times, TOC updates cleanly
+- **GitHub-compatible anchors** — works in GitHub, GitLab, Bitbucket, VS Code, Obsidian, Docusaurus, GitBook
+- **Configurable depth** — `--max-level 3` skips H4–H6
+- **Dry-run mode** — `--dry-run` previews changes
+- **Recursive** — `--recursive` walks directories
+- **No markers? No problem** — inserts after first heading (or at top)
 
-```toml
-# pyproject.toml
-[tool.markdown-toc]
-max_depth = 3          # only H1-H3
-skip_h1 = true         # skip the document title
-exclude = ["CHANGELOG.md", "*.tmp.md"]
-marker_start = "<!-- TOC -->"
-marker_end = "<!-- /TOC -->"
-anchor_style = "github"  # or "gitlab"
-parallel = 4
-```
+## Get it
 
-All overridable via CLI flags.
+**Free (open source):** https://github.com/Kiendas25/markdown-toc-generator
 
-## Python API
+**Paid ($12 — packaged with Click CLI, pyproject.toml, MIT license, ready to resell/bundle):** https://contentwave2.gumroad.com/l/markdown-toc-generator
 
-```python
-from toc_gen import process_file, Config
-from pathlib import Path
-
-config = Config(max_depth=3, skip_h1=True)
-result = process_file(Path("README.md"), config)
-if result.changed:
-    print("TOC updated!")
-```
-
-## Real-World Impact
-
-In our docs repo (200+ `.md` files):
-- **Before**: TOC drift caught in code review ~40% of the time
-- **After**: Zero TOC-related review comments. CI catches everything.
-- **Time saved**: ~15 min/PR × 50 PRs/month = 12.5 hours/month
-
-## Get It
-
-**Free (open source):** `pip install markdown-toc-generator`  
-**GitHub:** https://github.com/Kiendas25/markdown-toc-generator  
-**Paid bundle ($12):** Includes this CLI + GitHub Action workflow + pre-commit hook + VS Code task + HTML export script + 12 months updates — [Gumroad](https://contentwave2.gumroad.com/l/markdown-toc-generator)
+Both include the same core `toc_gen.py`. The paid version saves you 10 minutes of packaging if you want to bundle it.
 
 ---
 
-*Tip jar (USDC on Solana): `49NHJ5aUPpVwjMrHzgJt7pcYPCi7cxHUXVoEhgBPrAgE`*
+**Tip jar (Solana USDC):** `49NHJ5aUPpVwjMrHzgJt7pcYPCi7cxHUXVoEhgBPrAgE`
 
----
-
-**What's your biggest Markdown maintenance pain point?** Comments welcome.
+*Built because I got tired of fixing TOCs by hand. Hope it saves you time too.*

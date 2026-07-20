@@ -1,17 +1,14 @@
 [build-system]
-requires = ["setuptools>=68", "wheel"]
+requires = ["setuptools>=61.0"]
 build-backend = "setuptools.build_meta"
 
 [project]
 name = "markdown-toc-generator"
 version = "1.0.0"
-description = "Insert/update table of contents in markdown files from their headings"
+description = "Insert/update Table of Contents in Markdown files from headings. Zero dependencies, single file."
 readme = "README.md"
 license = {text = "MIT"}
-requires-python = ">=3.8"
-dependencies = [
-    "tomli>=2.0; python_version < '3.11'",
-]
+authors = [{name = "Kiendas25"}]
 classifiers = [
     "Development Status :: 4 - Beta",
     "Intended Audience :: Developers",
@@ -22,40 +19,17 @@ classifiers = [
     "Programming Language :: Python :: 3.10",
     "Programming Language :: Python :: 3.11",
     "Programming Language :: Python :: 3.12",
-    "Topic :: Text Processing :: Markup :: Markdown",
+    "Topic :: Text Processing :: Markup",
     "Topic :: Utilities",
 ]
+requires-python = ">=3.8"
+dependencies = []
 
 [project.optional-dependencies]
-dev = [
-    "pytest>=7.0",
-    "ruff>=0.1",
-    "tomli-w>=1.0",
-]
+cli = ["click>=8.0"]
 
 [project.scripts]
-toc-gen = "cli:main"
+toc-gen = "cli:cli"
 
 [tool.setuptools.packages.find]
 where = ["."]
-include = ["*"]
-
-[tool.markdown-toc]
-max_depth = 3
-skip_h1 = true
-exclude = ["CHANGELOG.md", "*.tmp.md"]
-marker_start = "<!-- TOC -->"
-marker_end = "<!-- /TOC -->"
-anchor_style = "github"
-parallel = 4
-
-[tool.ruff]
-line-length = 100
-target-version = "py38"
-
-[tool.ruff.lint]
-select = ["E", "F", "I", "UP", "W"]
-ignore = ["E501"]
-
-[tool.pytest.ini_options]
-testpaths = ["tests"]

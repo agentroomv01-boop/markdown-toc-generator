@@ -1,339 +1,198 @@
 #!/usr/bin/env python3
 """
-markdown-toc-generator - Insert/update table of contents in markdown files from headings.
+toc_gen.py — Insert/update table of contents in Markdown files.
+Zero dependencies, stdlib only.
 
 Usage:
-    toc-gen [options] <file> [<file> ...]
-    toc-gen --config pyproject.toml [options] <file> [<file> ...]
-
-Config (pyproject.toml):
-    [tool.markdown-toc]
-    max_depth = 3
-    skip_h1 = true
-    exclude = ["CHANGELOG.md", "*.tmp.md"]
-    marker_start = "<!-- TOC -->"
-    marker_end = "<!-- /TOC -->"
-    anchor_style = "github"  # github | gitlab
-    parallel = 4
+    python toc_gen.py file.md
+    python toc_gen.py docs/ --recursive --max-depth 3
+    python toc_gen.py file.md --title "Contents" --dry-run
 """
 
-from __future__ import annotations
-
 import argparse
-import concurrent.futures
-import difflib
-import fnmatch
-import os
 import re
 import sys
-import tomllib
-from dataclasses import dataclass, field
 from pathlib import Path
-from typing import Optional
-
-try:
-    import tomli_w
-except ImportError:
-    tomli_w = None  # type: ignore
+from typing import List, Tuple, Optional
+from urllib.parse import quote
 
 
-@dataclass
-class Config:
-    max_depth: int = 6
-    skip_h1: bool = False
-    exclude: list[str] = field(default_factory=list)
-    marker_start: str = "<!-- TOC -->"
-    marker_end: str = "<!-- /TOC -->"
-    anchor_style: str = "github"
-    parallel: int = 4
+# ─── Heading detection ──────────────────────────────────────────────────────
+HEADING_RE = re.compile(r'^(#{1,6})\s+(.+?)\s*#*\s*$')
 
-    @classmethod
-    def from_pyproject(cls, path: Path) -> Config:
-        if not path.exists():
-            return cls()
-        try:
-            data = tomllib.loads(path.read_text(encoding="utf-8"))
-            tool = data.get("tool", {}).get("markdown-toc", {})
-            return cls(
-                max_depth=tool.get("max_depth", 6),
-                skip_h1=tool.get("skip_h1", False),
-                exclude=tool.get("exclude", []),
-                marker_start=tool.get("marker_start", "<!-- TOC -->"),
-                marker_end=tool.get("marker_end", "<!-- /TOC -->"),
-                anchor_style=tool.get("anchor_style", "github"),
-                parallel=tool.get("parallel", 4),
-            )
-        except Exception:
-            return cls()
-
-
-@dataclass
-class Heading:
-    level: int
-    text: str
-    line_no: int
-    anchor: str
-
-
-@dataclass
-class ProcessResult:
-    file: Path
-    changed: bool
-    error: Optional[str] = None
-    diff: str = ""
-
-
-ANCHOR_RE_GITHUB = re.compile(r"[^\w\s-]")
-ANCHOR_RE_GITLAB = re.compile(r"[^\w\s-]")
-HEADING_RE = re.compile(r"^(#{1,6})\s+(.+?)\s*$")
-FRONTMATTER_RE = re.compile(r"^---\n.*?\n---", re.DOTALL)
-
-
-def slugify(text: str, style: str = "github") -> str:
-    """Generate anchor slug from heading text."""
-    # Remove markdown links, keep link text
-    text = re.sub(r"\[([^\]]+)\]\([^)]+\)", r"\1", text)
-    # Remove markdown formatting
-    text = re.sub(r"[*_`~]", "", text)
-    # Lowercase
-    text = text.lower()
-    # Replace spaces and special chars
-    if style == "gitlab":
-        text = re.sub(r"\s+", "-", text)
-        text = re.sub(r"[^\w-]", "", text)
-    else:  # github
-        text = re.sub(r"\s+", "-", text)
-        text = ANCHOR_RE_GITHUB.sub("", text)
-    # Collapse multiple dashes
-    text = re.sub(r"-+", "-", text)
-    return text.strip("-")
-
-
-def extract_headings(content: str, config: Config) -> list[Heading]:
-    """Extract headings from markdown content, skipping frontmatter."""
-    # Remove frontmatter
-    content_no_fm = FRONTMATTER_RE.sub("", content)
-    lines = content_no_fm.splitlines()
+def parse_headings(content: str) -> List[Tuple[int, str, str]]:
+    """
+    Returns list of (level, raw_text, slug) for each heading.
+    Slug is GitHub-compatible anchor.
+    """
     headings = []
-    seen_anchors: dict[str, int] = {}
-
-    for i, line in enumerate(lines):
+    for line in content.splitlines():
         m = HEADING_RE.match(line)
-        if not m:
-            continue
-        level = len(m.group(1))
-        if level > config.max_depth:
-            continue
-        if config.skip_h1 and level == 1:
-            continue
-        text = m.group(2).strip()
-        base_anchor = slugify(text, config.anchor_style)
-        # Handle duplicate anchors
-        anchor = base_anchor
-        count = seen_anchors.get(base_anchor, 0)
-        if count > 0:
-            anchor = f"{base_anchor}-{count}"
-        seen_anchors[base_anchor] = count + 1
-        # Line number in original content (approximate)
-        orig_lines = content.splitlines()
-        line_no = sum(1 for l in orig_lines[:i+1])
-        headings.append(Heading(level=level, text=text, line_no=line_no, anchor=anchor))
+        if m:
+            level = len(m.group(1))
+            text = m.group(2).strip()
+            # GitHub slug: lowercase, strip punctuation, spaces→dashes, dedupe handled later
+            slug = re.sub(r'[^\w\s-]', '', text, flags=re.UNICODE).strip().lower()
+            slug = re.sub(r'[\s-]+', '-', slug)
+            headings.append((level, text, slug))
     return headings
 
 
-def generate_toc(headings: list[Heading], config: Config) -> str:
-    """Generate TOC markdown from headings."""
+def make_anchor_unique(slug: str, used: set) -> str:
+    """Ensure anchor is unique by appending -1, -2..."""
+    if slug not in used:
+        used.add(slug)
+        return slug
+    n = 1
+    while f"{slug}-{n}" in used:
+        n += 1
+    new_slug = f"{slug}-{n}"
+    used.add(new_slug)
+    return new_slug
+
+
+# ─── TOC generation ─────────────────────────────────────────────────────────
+def generate_toc(
+    headings: List[Tuple[int, str, str]],
+    max_depth: int = 3,
+    title: str = "Table of Contents"
+) -> str:
+    """Generate markdown TOC from parsed headings."""
     if not headings:
-        return ""
-    lines = []
-    for h in headings:
-        indent = "  " * (h.level - 1)
-        lines.append(f"{indent}- [{h.text}](#{h.anchor})")
-    return "\n".join(lines)
+        return f"## {title}\n\n*No headings found.*\n"
+
+    used = set()
+    lines = [f"## {title}\n"]
+
+    for level, text, slug in headings:
+        if level > max_depth:
+            continue
+        anchor = make_anchor_unique(slug, used)
+        indent = "  " * (level - 1)
+        lines.append(f"{indent}- [{text}](#{anchor})")
+
+    return "\n".join(lines) + "\n"
 
 
-def find_toc_markers(content: str, config: Config) -> tuple[int, int] | None:
-    """Find start and end marker positions in content. Returns (start_idx, end_idx) or None."""
-    start_marker = config.marker_start
-    end_marker = config.marker_end
-    start_idx = content.find(start_marker)
-    if start_idx == -1:
-        return None
-    end_idx = content.find(end_marker, start_idx + len(start_marker))
-    if end_idx == -1:
-        return None
-    return (start_idx, end_idx + len(end_marker))
+# ─── File processing ────────────────────────────────────────────────────────
+TOC_START = "<!-- toc -->"
+TOC_END = "<!-- tocstop -->"
 
-
-def insert_toc(content: str, toc: str, config: Config) -> str:
+def insert_toc(content: str, toc_md: str) -> str:
     """Insert or replace TOC between markers."""
-    markers = find_toc_markers(content, config)
-    start_marker = config.marker_start
-    end_marker = config.marker_end
-
-    if markers:
-        start_idx, end_idx = markers
-        # Replace existing TOC
-        before = content[:start_idx + len(start_marker)]
-        after = content[end_idx:]
-        if toc:
-            return f"{before}\n{toc}\n{after}"
-        else:
-            return f"{before}\n{after}"
+    pattern = re.compile(
+        rf'{re.escape(TOC_START)}.*?{re.escape(TOC_END)}',
+        re.DOTALL
+    )
+    replacement = f"{TOC_START}\n{toc_md}{TOC_END}"
+    if pattern.search(content):
+        return pattern.sub(replacement, content)
     else:
-        # No markers - append at end of frontmatter or beginning
-        fm_match = FRONTMATTER_RE.match(content)
-        if fm_match:
-            insert_pos = fm_match.end()
-            prefix = content[:insert_pos]
-            suffix = content[insert_pos:]
-        else:
-            prefix = ""
-            suffix = content
-
-        if toc:
-            toc_block = f"\n{start_marker}\n{toc}\n{end_marker}\n"
-        else:
-            toc_block = ""
-        return f"{prefix}{toc_block}{suffix}"
+        # Insert after first heading if markers missing
+        lines = content.splitlines()
+        insert_idx = 0
+        for i, line in enumerate(lines):
+            if HEADING_RE.match(line):
+                insert_idx = i + 1
+                break
+        lines.insert(insert_idx, replacement)
+        return "\n".join(lines)
 
 
-def process_file(file_path: Path, config: Config, dry_run: bool = False) -> ProcessResult:
-    """Process a single markdown file."""
+def process_file(
+    path: Path,
+    max_depth: int = 3,
+    title: str = "Table of Contents",
+    dry_run: bool = False,
+    backup: bool = False
+) -> Tuple[bool, str]:
+    """
+    Process a single markdown file.
+    Returns (changed, message).
+    """
     try:
-        original = file_path.read_text(encoding="utf-8")
+        original = path.read_text(encoding="utf-8")
     except Exception as e:
-        return ProcessResult(file=file_path, changed=False, error=str(e))
+        return False, f"❌ {path}: read error: {e}"
 
-    headings = extract_headings(original, config)
-    toc = generate_toc(headings, config)
-    new_content = insert_toc(original, toc, config)
+    headings = parse_headings(original)
+    toc = generate_toc(headings, max_depth, title)
+    updated = insert_toc(original, toc)
 
-    if new_content == original:
-        return ProcessResult(file=file_path, changed=False)
+    if updated == original:
+        return False, f"⏭️  {path}: no changes needed"
 
     if dry_run:
-        # Generate unified diff
-        diff = "\n".join(difflib.unified_diff(
-            original.splitlines(),
-            new_content.splitlines(),
-            fromfile=str(file_path),
-            tofile=str(file_path),
-            lineterm=""
-        ))
-        return ProcessResult(file=file_path, changed=True, diff=diff)
+        return True, f"🔍 {path}: would update (dry-run)"
+
+    if backup:
+        path.with_suffix(path.suffix + ".bak").write_text(original, encoding="utf-8")
 
     try:
-        file_path.write_text(new_content, encoding="utf-8")
+        path.write_text(updated, encoding="utf-8")
     except Exception as e:
-        return ProcessResult(file=file_path, changed=False, error=str(e))
+        return False, f"❌ {path}: write error: {e}"
 
-    return ProcessResult(file=file_path, changed=True)
-
-
-def should_exclude(path: Path, patterns: list[str]) -> bool:
-    name = path.name
-    for pattern in patterns:
-        if fnmatch.fnmatch(name, pattern) or fnmatch.fnmatch(str(path), pattern):
-            return True
-    return False
+    return True, f"✅ {path}: updated ({len(headings)} headings, max depth {max_depth})"
 
 
-def find_markdown_files(paths: list[Path], exclude: list[str]) -> list[Path]:
-    files = []
-    for path in paths:
-        if path.is_file() and path.suffix in (".md", ".markdown", ".mdx"):
-            if not should_exclude(path, exclude):
-                files.append(path)
-        elif path.is_dir():
-            for md_file in path.rglob("*.md"):
-                if not should_exclude(md_file, exclude):
-                    files.append(md_file)
-            for md_file in path.rglob("*.markdown"):
-                if not should_exclude(md_file, exclude):
-                    files.append(md_file)
-            for md_file in path.rglob("*.mdx"):
-                if not should_exclude(md_file, exclude):
-                    files.append(md_file)
-    return files
+def find_markdown_files(root: Path, recursive: bool) -> List[Path]:
+    """Find .md files in directory or single file."""
+    if root.is_file():
+        return [root] if root.suffix.lower() in (".md", ".markdown") else []
+    pattern = "**/*.md" if recursive else "*.md"
+    return sorted(p for p in root.glob(pattern) if p.suffix.lower() in (".md", ".markdown"))
 
 
-def main() -> int:
+# ─── CLI ────────────────────────────────────────────────────────────────────
+def main():
     parser = argparse.ArgumentParser(
-        description="Insert/update table of contents in markdown files from headings.",
+        description="Insert/update table of contents in Markdown files.",
         formatter_class=argparse.RawDescriptionHelpFormatter,
-        epilog=__doc__
+        epilog="""
+Examples:
+  python toc_gen.py README.md
+  python toc_gen.py docs/ --recursive --max-depth 3
+  python toc_gen.py *.md --title "Contents" --dry-run
+  python toc_gen.py guide.md --backup
+        """
     )
-    parser.add_argument("files", nargs="*", type=Path, help="Markdown files or directories to process")
-    parser.add_argument("--config", type=Path, default=Path("pyproject.toml"), help="Config file path")
-    parser.add_argument("--max-depth", type=int, help="Maximum heading depth (1-6)")
-    parser.add_argument("--skip-h1", action="store_true", help="Skip H1 headings")
-    parser.add_argument("--exclude", action="append", default=[], help="Exclude pattern (can repeat)")
-    parser.add_argument("--marker-start", help="TOC start marker")
-    parser.add_argument("--marker-end", help="TOC end marker")
-    parser.add_argument("--anchor-style", choices=["github", "gitlab"], help="Anchor link style")
-    parser.add_argument("--parallel", type=int, help="Number of parallel workers")
-    parser.add_argument("--dry-run", action="store_true", help="Show diffs without writing")
-    parser.add_argument("--check", action="store_true", help="Exit with code 2 if files would change")
-    parser.add_argument("--version", action="version", version="markdown-toc-generator 1.0.0")
+    parser.add_argument("paths", nargs="+", help="Files or directories")
+    parser.add_argument("-r", "--recursive", action="store_true",
+                        help="Recurse into directories")
+    parser.add_argument("-d", "--max-depth", type=int, default=3,
+                        help="Maximum heading depth in TOC (default: 3)")
+    parser.add_argument("-t", "--title", default="Table of Contents",
+                        help="TOC title (default: 'Table of Contents')")
+    parser.add_argument("--dry-run", action="store_true",
+                        help="Show what would change without writing")
+    parser.add_argument("--backup", action="store_true",
+                        help="Create .bak files before modifying")
 
     args = parser.parse_args()
 
-    if not args.files:
-        parser.error("At least one file or directory required")
+    all_files = []
+    for p in args.paths:
+        path = Path(p)
+        if not path.exists():
+            print(f"❌ Not found: {p}", file=sys.stderr)
+            continue
+        all_files.extend(find_markdown_files(path, args.recursive))
 
-    config = Config.from_pyproject(args.config)
-    if args.max_depth is not None:
-        config.max_depth = args.max_depth
-    if args.skip_h1:
-        config.skip_h1 = True
-    if args.exclude:
-        config.exclude.extend(args.exclude)
-    if args.marker_start:
-        config.marker_start = args.marker_start
-    if args.marker_end:
-        config.marker_end = args.marker_end
-    if args.anchor_style:
-        config.anchor_style = args.anchor_style
-    if args.parallel:
-        config.parallel = args.parallel
+    if not all_files:
+        print("No markdown files found.", file=sys.stderr)
+        sys.exit(1)
 
-    files = find_markdown_files(args.files, config.exclude)
-    if not files:
-        print("No markdown files found", file=sys.stderr)
-        return 1
+    changed = 0
+    for f in all_files:
+        ok, msg = process_file(f, args.max_depth, args.title, args.dry_run, args.backup)
+        print(msg)
+        if ok:
+            changed += 1
 
-    changed_count = 0
-    error_count = 0
-
-    with concurrent.futures.ThreadPoolExecutor(max_workers=config.parallel) as executor:
-        futures = {executor.submit(process_file, f, config, args.dry_run): f for f in files}
-        for future in concurrent.futures.as_completed(futures):
-            result = future.result()
-            if result.error:
-                print(f"Error processing {result.file}: {result.error}", file=sys.stderr)
-                error_count += 1
-            elif result.changed:
-                changed_count += 1
-                if args.dry_run:
-                    print(result.diff)
-                else:
-                    print(f"Updated: {result.file}")
-
-    if args.dry_run or args.check:
-        if changed_count > 0:
-            print(f"\n{changed_count} file(s) would be updated", file=sys.stderr)
-            return 2
-        else:
-            print("No changes needed", file=sys.stderr)
-            return 0
-
-    if error_count > 0:
-        return 1
-
-    print(f"Done. {changed_count} file(s) updated.", file=sys.stderr)
-    return 0
+    action = "would update" if args.dry_run else "updated"
+    print(f"\n{changed} of {len(all_files)} file(s) {action}.")
 
 
 if __name__ == "__main__":
-    sys.exit(main())
+    main()

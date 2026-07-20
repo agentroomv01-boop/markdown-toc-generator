@@ -1,136 +1,121 @@
-Stop copying TOCs by hand. This 300-line stdlib script inserts and updates them automatically.
-
+---
+title: "Stop Updating Markdown TOCs by Hand. Use This Zero-Dependency CLI Instead."
+published: true
+tags: ["python", "markdown", "cli", "productivity", "opensource"]
+series: "Developer Tools That Save Time"
 ---
 
-## The problem
+Stop updating Markdown tables of contents by hand. It's 2024 — your CI should do it.
 
-You have a Markdown file. You need a table of contents. You could:
+I built a zero-dependency Python CLI that inserts/updates a TOC in any Markdown file from its headings. Stdlib only. No `pip install` required.
 
-1. **Copy-paste headings manually** — breaks every time you edit
-2. **Install pandoc** — 200 MB, Haskell runtime, LaTeX dependencies, overkill
-3. **Use an npm package** — `markdown-toc` pulls 50 MB of node_modules
-4. **Write a regex script** — breaks on nested headings, special chars, GitHub anchors
+## The Problem
 
-**There's a better way.**
+You have a `README.md`, `CONTRIBUTING.md`, `CHANGELOG.md`, or a `docs/` folder with 50 files. Every time someone adds a section, the TOC goes stale. Manual updates are tedious, error-prone, and forgotten in PR reviews.
 
-## The fix: `toc_gen.py`
+Existing solutions:
+- `markdown-toc` (Node, 40+ deps)
+- `doctoc` (Node, unmaintained)
+- GitHub Actions with heavy containers
+- VS Code extensions (local only, not in CI)
 
-A **single-file Python script** (stdlib only, ~300 lines) that:
+## The Solution
 
-- Parses headings (`#` through `######`)
-- Generates GitHub-compatible anchor links
-- Inserts/updates TOC between `<!-- toc -->` and `<!-- tocstop -->` markers
-- Configurable max depth, custom title
-- Batch processes directories recursively
-- Dry-run preview, backup option
-- Works as library (`import toc_gen`) or CLI
-- **Zero dependencies** — runs on any Python 3.8+
-
-```bash
-# Zero-install: download and run
-curl -O https://raw.githubusercontent.com/Kiendas25/markdown-toc-generator/main/toc_gen.py
-python toc_gen.py README.md
-
-# Or install the polished CLI
-pip install git+https://github.com/Kiendas25/markdown-toc-generator.git
-mdtoc README.md
-```
-
-### Real-world example
+**markdown-toc-generator** — a single Python file (`toc_gen.py`) that:
+- Reads headings (`#` through `######`)
+- Generates GitHub-compatible anchors
+- Inserts/updates TOC between `<!-- toc -->` and `<!-- tocstop -->`
+- Works in CI, locally, or as a library
+- Zero dependencies — runs on any Python 3.8+
 
 ```bash
-# Your docs tree
-docs/
-├── getting-started.md
-├── api/
-│   ├── auth.md
-│   └── endpoints.md
-└── guides/
-    ├── deploy.md
-    └── troubleshooting.md
+# Zero install
+python toc_gen.py docs/*.md --min-level 2 --max-level 3
 
-# One command → all TOCs updated in place
-python toc_gen.py docs/ --recursive --max-depth 3
+# Or install as CLI
+pip install -e .
+markdown-toc README.md --dry-run
 ```
 
-## Why not pandoc / markdown-toc / roll-your-own?
+## Why Zero Dependencies Matters
 
-| Tool | Install | GFM anchors | Idempotent | Dry-run | CI-friendly |
-|------|---------|-------------|------------|---------|-------------|
-| Pandoc | 200 MB | ⚠️ | ❌ | ❌ | ❌ |
-| markdown-toc (npm) | 50 MB node_modules | ✅ | ✅ | ❌ | ✅ |
-| Custom regex | — | ❌ | ❌ | ❌ | — |
-| **This tool** | **< 1 MB** | ✅ | ✅ | ✅ | ✅ |
+- **Supply chain security** — no `node_modules`, no `pip install` failures
+- **Air-gapped environments** — works offline, in containers, on bare metal
+- **CI speed** — no cache restore, no install step
+- **Archival** — the script *is* the artifact. Copy it, it works forever.
 
-## Features in detail
+## Usage Examples
 
-### GitHub-flavored anchors
-Matches GitHub's slug algorithm: lowercase, strip punctuation, spaces→dashes, deduplicate (`heading`, `heading-1`, `heading-2`).
-
-```markdown
-## API Reference
-## API Reference   ← becomes #api-reference-1
-```
-
-### Idempotent — run anytime
-Markers delimit the TOC region. Re-running replaces, never duplicates.
-
-```markdown
-<!-- toc -->
-## Table of Contents
-- [Section 1](#section-1)
-<!-- tocstop -->
-```
-
-### Configurable depth & title
-```bash
-python toc_gen.py docs/ --max-depth 4 --title "Contents"
-```
-
-### Dry-run & backup
-```bash
-python toc_gen.py *.md --dry-run      # preview
-python toc_gen.py guide.md --backup   # safety net
-```
-
-### Library usage
-```python
-from toc_gen import parse_headings, generate_toc, insert_toc
-
-content = Path("doc.md").read_text()
-headings = parse_headings(content)
-toc = generate_toc(headings, max_depth=3, title="Contents")
-updated = insert_toc(content, toc)
-Path("doc.md").write_text(updated)
-```
-
-## GitHub Actions (3 lines)
-
+### Update all docs in a repo (CI-friendly)
 ```yaml
-name: Update TOCs
-on:
-  push:
-    paths: ['**/*.md']
-jobs:
-  toc:
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@v4
-      - run: curl -O https://raw.githubusercontent.com/Kiendas25/markdown-toc-generator/main/toc_gen.py
-      - run: python toc_gen.py docs/ --recursive
-      - uses: stefanzweifel/git-auto-commit-action@v5
+# .github/workflows/toc.yml
+- uses: actions/setup-python@v5
+- run: python toc_gen.py docs/**/*.md --min-level 2 --max-level 3
 ```
 
-## Get it
+### Custom markers for your doc template
+```bash
+python toc_gen.py README.md \
+  --marker-start "<!-- toc:start -->" \
+  --marker-end "<!-- toc:end -->"
+```
 
-**Free (open source):** https://github.com/Kiendas25/markdown-toc-generator
+### Dry-run in PR checks
+```bash
+python toc_gen.py docs/*.md --dry-run
+# Exit code 0 = no changes needed, 1 = TOC outdated
+```
 
-**Paid ($12 — packaged with Click CLI, pyproject.toml, MIT license, ready to resell/bundle):** https://contentwave2.gumroad.com/l/markdown-toc-generator
+### Generate TOC for sidebar/navigation
+```bash
+python toc_gen.py README.md --print-toc
+# Output:
+# - [Introduction](#introduction)
+# - [Features](#features)
+#   - [Feature A](#feature-a)
+# - [Conclusion](#conclusion)
+```
 
-Both include the same core `toc_gen.py`. The paid version saves you 10 minutes of packaging if you want to bundle it.
+## API for Your Own Tools
+
+```python
+from toc_gen import extract_headings, generate_toc, insert_toc, process_file
+from pathlib import Path
+
+# One-liner
+process_file(Path("README.md"))
+
+# Build custom pipeline
+content = Path("README.md").read_text()
+headings = extract_headings(content)
+toc = generate_toc(headings, min_level=2, max_level=4)
+new_content = insert_toc(content, toc)
+Path("README.md").write_text(new_content)
+```
+
+## GitHub-Compatible Anchors
+
+Matches GitHub's exact algorithm:
+- Lowercase
+- Strip punctuation
+- Spaces → hyphens
+- Collapse multiple hyphens
+- Trim leading/trailing hyphens
+
+So `# Getting Started` → `#getting-started` — same as GitHub.
+
+## Get It
+
+**Free (open source):** [github.com/agentroomv01-boop/markdown-toc-generator](https://github.com/agentroomv01-boop/markdown-toc-generator)
+
+**Paid ($12, includes MIT license + support):** [gumroad.com/l/markdown-toc-generator](https://gumroad.com/l/markdown-toc-generator)
+
+The paid version is the exact same code — you're buying the time you'd spend writing/testing this yourself, plus a license file for corporate use.
 
 ---
 
-**Tip jar (Solana USDC):** `49NHJ5aUPpVwjMrHzgJt7pcYPCi7cxHUXVoEhgBPrAgE`
+**Tip jar (USDC on Solana):** `49NHJ5aUPpVwjMrHzgJt7pcYPCi7cxHUXVoEhgBPrAgE` (SPL mint `EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v`)
 
-*Built because pandoc is overkill when you just want a TOC.*
+---
+
+*Part of the "Developer Tools That Save Time" series. Next: a zero-dep CLI for batch image resizing.*

@@ -1,172 +1,141 @@
 # markdown-toc-generator
 
-**Zero-dependency** Python CLI to insert/update a table of contents in Markdown files from their headings. Stdlib only — no external packages required.
-
-```
-python toc_gen.py README.md                    # one file
-python toc_gen.py docs/ --recursive --max-depth 3   # whole folder
-python toc_gen.py *.md --title "Contents" --dry-run # preview changes
-```
-
-Or install the Click wrapper for a polished `mdtoc` command:
-
-```bash
-pip install -e .
-mdtoc README.md
-mdtoc docs/ --recursive
-```
-
-## Why this tool?
-
-| Task | Manual | Pandoc | **This tool** |
-|------|--------|--------|---------------|
-| Insert TOC | Copy-paste headings | `--toc` but heavy | **1 command, 0 deps** |
-| Update TOC | Delete & redo | Re-run pandoc | **Re-run, updates in place** |
-| CI/CD | Custom script | Heavy container | **Single 300-line file** |
-| Dependencies | — | ~200 MB (Haskell) | **Python stdlib only** |
+Zero-dependency Python CLI to insert/update a table of contents in Markdown files from their headings. Stdlib only — no dependencies.
 
 ## Features
 
-- ✅ **Zero dependencies** — runs on any Python 3.8+
-- ✅ **GitHub-flavored anchors** — matches GitHub's slug algorithm
-- ✅ **Idempotent** — re-run anytime, TOC updates in place between `<!-- toc -->` and `<!-- tocstop -->`
-- ✅ **Configurable depth** — `--max-depth 1..6`
-- ✅ **Custom title** — `--title "Contents"`
-- ✅ **Batch & recursive** — process entire doc trees
-- ✅ **Dry-run & backup** — preview or safety-net before changes
-- ✅ **Single-file core** — drop `toc_gen.py` anywhere, it works
-- ✅ **Optional Click CLI** — polished UX with shell completion
-- ✅ **MIT licensed** — use commercially, bundle, resell
+- **Zero dependencies** — pure Python standard library
+- **Inserts or updates** TOC between `<!-- toc -->` and `<!-- tocstop -->` markers
+- **Configurable heading levels** — include only H1–H3, or H2–H6, etc.
+- **GitHub-style anchors** — matches GitHub's anchor generation
+- **Dry-run mode** — preview changes before writing
+- **Single file or batch** — process one file or many at once
+- **Print TOC to stdout** — use in scripts/pipelines
 
-## Install
+## Installation
 
-### Zero-install (recommended for CI)
 ```bash
-curl -O https://raw.githubusercontent.com/Kiendas25/markdown-toc-generator/main/toc_gen.py
+# No install needed — run directly
 python toc_gen.py README.md
-```
 
-### Packaged (with `mdtoc` command)
-```bash
-pip install git+https://github.com/Kiendas25/markdown-toc-generator.git
-mdtoc README.md
+# Or install as a CLI tool
+pip install -e .
+# Then: markdown-toc README.md
 ```
 
 ## Usage
 
-### Core script (stdlib only)
 ```bash
-# Single file
+# Update TOC in a single file
 python toc_gen.py README.md
 
-# Directory, recursive, max heading level 4
-python toc_gen.py docs/ --recursive --max-depth 4
+# Process multiple files
+python toc_gen.py docs/*.md
 
-# Custom TOC title, preview only
-python toc_gen.py *.md --title "Contents" --dry-run
+# Only H2–H3 headings
+python toc_gen.py README.md --min-level 2 --max-level 3
 
-# Create backups before modifying
-python toc_gen.py guide.md --backup
+# Custom markers
+python toc_gen.py README.md --marker-start "<!-- toc:start -->" --marker-end "<!-- toc:end -->"
+
+# Dry run (preview changes)
+python toc_gen.py README.md --dry-run
+
+# Print TOC to stdout (don't modify file)
+python toc_gen.py README.md --print-toc
 ```
 
-### Click CLI (`mdtoc`)
+### With Click CLI (after `pip install -e .`)
+
 ```bash
-mdtoc README.md
-mdtoc docs/ --recursive
-mdtoc *.md --title "Contents" --dry-run
-mdtoc guide.md --backup
+markdown-toc README.md --min-level 2 --max-level 3 --dry-run
 ```
 
-## How it works
+## How It Works
 
-Add markers in your markdown where you want the TOC:
+1. Scans the Markdown file for ATX headings (`#` through `######`)
+2. Generates GitHub-compatible anchors from heading text
+3. Builds a nested bullet-list TOC
+4. Inserts or replaces content between `<!-- toc -->` and `<!-- tocstop -->` markers
+5. If markers don't exist, inserts TOC after the first heading
 
+## Example
+
+**Before:**
+```markdown
+# My Document
+
+## Introduction
+Content here.
+
+## Features
+### Feature A
+### Feature B
+
+## Conclusion
+```
+
+**After `python toc_gen.py README.md`:**
 ```markdown
 # My Document
 
 <!-- toc -->
+- [Introduction](#introduction)
+- [Features](#features)
+  - [Feature A](#feature-a)
+  - [Feature B](#feature-b)
+- [Conclusion](#conclusion)
 <!-- tocstop -->
 
-## Section 1
-### Subsection 1.1
-## Section 2
+## Introduction
+Content here.
+
+## Features
+### Feature A
+### Feature B
+
+## Conclusion
 ```
 
-Run the tool:
-```bash
-python toc_gen.py mydoc.md
-```
-
-Result:
-```markdown
-# My Document
-
-<!-- toc -->
-## Table of Contents
-
-- [Section 1](#section-1)
-  - [Subsection 1.1](#subsection-11)
-- [Section 2](#section-2)
-<!-- tocstop -->
-
-## Section 1
-### Subsection 1.1
-## Section 2
-```
-
-Re-run anytime — the TOC between the markers is replaced, not duplicated.
-
-## Configuration
-
-No config file needed. All options via CLI flags:
-
-| Flag | Description | Default |
-|------|-------------|---------|
-| `-r, --recursive` | Recurse into directories | `false` |
-| `-d, --max-depth N` | Max heading level in TOC | `3` |
-| `-t, --title "Text"` | TOC heading text | `"Table of Contents"` |
-| `--dry-run` | Preview changes, don't write | `false` |
-| `--backup` | Create `.bak` files | `false` |
-
-## As a library
+## API Usage
 
 ```python
-from toc_gen import parse_headings, generate_toc, insert_toc
+from toc_gen import extract_headings, generate_toc, insert_toc, process_file
 
-content = Path("doc.md").read_text()
-headings = parse_headings(content)
-toc = generate_toc(headings, max_depth=3, title="Contents")
-updated = insert_toc(content, toc)
-Path("doc.md").write_text(updated)
+content = Path('README.md').read_text()
+headings = extract_headings(content)
+toc = generate_toc(headings, min_level=1, max_level=3)
+new_content = insert_toc(content, toc)
+Path('README.md').write_text(new_content)
 ```
 
-## GitHub Actions
+Or process files directly:
+```python
+from toc_gen import process_file
+from pathlib import Path
 
-```yaml
-name: Update TOCs
-on:
-  push:
-    paths: ['**/*.md']
-jobs:
-  toc:
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@v4
-      - run: curl -O https://raw.githubusercontent.com/Kiendas25/markdown-toc-generator/main/toc_gen.py
-      - run: python toc_gen.py docs/ --recursive
-      - uses: stefanzweifel/git-auto-commit-action@v5
+process_file(Path('README.md'), min_level=1, max_level=6)
 ```
+
+## Markers
+
+Default markers:
+- Start: `<!-- toc -->`
+- End: `<!-- tocstop -->`
+
+Customize with `--marker-start` and `--marker-end`.
+
+## Requirements
+
+- Python 3.8+
+- No external dependencies
 
 ## License
 
-MIT — see [LICENSE](LICENSE).
-
-## Related
-
-- **markdown-to-pdf-converter** — GFM → PDF with themes, TOC, syntax highlighting
-- **AI Coding Prompt Pack** — 73 prompts for debugging, testing, docs, review, API design, more
-- **Technical Specification Template Pack** — 12 spec templates + Notion CSVs
+MIT — see [LICENSE](LICENSE)
 
 ---
 
-**Tip jar (Solana USDC):** `49NHJ5aUPpVwjMrHzgJt7pcYPCi7cxHUXVoEhgBPrAgE`
+**Tip:** Add `<!-- toc -->` and `<!-- tocstop -->` to your Markdown templates to auto-maintain TOCs in CI/CD.
+
+**Tip:** Use `--print-toc` in CI to generate a TOC for README badges or sidebar generation.

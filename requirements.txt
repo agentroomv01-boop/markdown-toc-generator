@@ -1,3 +1,1 @@
-# Core: no dependencies (stdlib only)
-# Optional: click for polished CLI
 click>=8.0

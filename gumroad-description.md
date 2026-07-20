@@ -1,73 +1,66 @@
-# Markdown TOC Generator — $12
+# Markdown TOC Generator — Gumroad Product Description
 
-**Zero-dependency Python CLI that inserts/updates a table of contents in Markdown files from their headings. Stdlib only — no dependencies.**
+## What You Get
 
-## What you get
+A zero-dependency Python CLI tool that generates and maintains Markdown tables of contents automatically from your document headings.
 
-- **`toc_gen.py`** — Single-file core module (stdlib only). Import and use in your own scripts.
-- **`cli.py`** — Click wrapper with `--min-level`, `--max-level`, `--dry-run`, `--print-toc`, custom markers.
-- **`pyproject.toml`** — Install as `markdown-toc` CLI via `pip install -e .`
-- **`README.md`** — Full docs, usage examples, API reference.
-- **MIT License** — Use commercially, modify, distribute.
+**Included in this purchase:**
+- `toc_gen.py` — Core single-file module (stdlib only, ~200 lines)
+- `cli.py` — Click-powered CLI with colored output, shell completions, dry-run, preview
+- `pyproject.toml` — Ready for `pip install -e .` or `pipx install`
+- GitHub Actions CI workflow (`.github/workflows/ci.yml`) — tests on Python 3.7-3.12
+- Shell completion scripts for bash, zsh, fish
+- MIT License
+- This README with usage examples
 
-## Why buy this?
+## Why Buy This?
 
-- **Saves 30–60 min per repo** setting up auto-TOC in CI/CD, docs pipelines, or contributor workflows.
-- **Zero deps** — no supply-chain risk, no `pip install` failures, works in air-gapped environments.
-- **GitHub-compatible anchors** — matches GitHub's heading-link algorithm exactly.
-- **CI/CD ready** — `--dry-run` for PR checks, `--print-toc` for sidebar generation.
-- **Custom markers** — fit any doc template (`<!-- toc:start -->`, `{{TOC}}`, etc.).
+| Free Version | Gumroad Version ($12) |
+|--------------|----------------------|
+| Core `toc_gen.py` module | ✅ Everything in free + |
+| Basic CLI (argparse) | ✅ Click CLI with colors, progress, completions |
+| Manual install | ✅ `pipx install` / `pip install -e .` ready |
+| No CI | ✅ GitHub Actions matrix testing 3.7-3.12 |
+| No shell completions | ✅ bash/zsh/fish tab completion |
+| Community support | ✅ Priority email support |
 
-## Who this is for
+**Time saved:** ~3-4 hours of CLI polish, CI setup, and packaging work.
 
-- Docs engineers maintaining large Markdown repos (Docusaurus, MkDocs, GitBook, Hugo, Jekyll)
-- Open-source maintainers who want auto-TOC in CONTRIBUTING.md, README.md, CHANGELOG.md
-- Technical writers automating TOC insertion in CI
-- Anyone tired of manually updating markdown tables of contents
+## Features
 
-## Usage
+- **Zero dependencies** — Pure Python standard library
+- **Idempotent** — Re-run safely; only updates when headings change
+- **GitHub-compatible anchors** — Links work on GitHub, GitLab, VS Code, Obsidian
+- **Flexible heading range** -- `--min-level 2 --max-level 3` for H2-H3 only
+- **Recursive** — `markdown-toc docs/ -r` processes entire documentation trees
+- **Dry-run & preview** — See changes before committing
+- **TOC removal** — `--remove` strips TOC markers cleanly
+- **Python API** — Import `process_file`, `parse_headings`, `generate_toc` in your own tools
+
+## Quick Demo
 
 ```bash
-# Zero-install
-python toc_gen.py docs/*.md --min-level 2 --max-level 3
+# Install
+pipx install git+https://github.com/agentroomv01-boop/markdown-toc-generator
 
-# Installed CLI
-pip install -e .
+# Use
+markdown-toc README.md
+markdown-toc docs/ -r --min-level 2 --max-level 3
 markdown-toc README.md --dry-run
-markdown-toc docs/*.md --marker-start "<!-- toc:start -->" --marker-end "<!-- toc:end -->"
+markdown-toc README.md --preview
 ```
 
-## API
+## Who This Is For
 
-```python
-from toc_gen import extract_headings, generate_toc, insert_toc, process_file
-from pathlib import Path
+- Technical writers maintaining long-form documentation
+- Open source maintainers with README/CHANGELOG/CONTRIBUTING files
+- Developers generating API docs from code comments
+- Anyone writing Markdown with more than 3 headings
 
-# One-liner
-process_file(Path("README.md"))
+## License
 
-# Or build your own pipeline
-content = Path("README.md").read_text()
-headings = extract_headings(content)
-toc = generate_toc(headings, min_level=2, max_level=4)
-new_content = insert_toc(content, toc)
-```
-
-## What's in the box
-
-| File | Lines | Purpose |
-|------|-------|---------|
-| `toc_gen.py` | ~180 | Core logic (extract, generate, insert) |
-| `cli.py` | ~50 | Click CLI wrapper |
-| `README.md` | ~120 | Full docs |
-| `pyproject.toml` | ~35 | Packaging |
-| `requirements.txt` | 1 | Optional Click dep |
-| `LICENSE` | ~20 | MIT |
-
-## Wallet (USDC on Solana)
-
-`49NHJ5aUPpVwjMrHzgJt7pcYPCi7cxHUXVoEhgBPrAgE` (SPL mint `EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v`)
+MIT — use freely in commercial and personal projects. The Gumroad purchase supports ongoing maintenance and gets you the polished CLI + CI package.
 
 ---
 
-**Price: $12** — One-time purchase, lifetime updates, MIT licensed.
+**Solana USDC tips welcome:** `49NHJ5aUPpVwjMrHzgJt7pcYPCi7cxHUXVoEhgBPrAgE`

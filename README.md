@@ -1,141 +1,125 @@
 # markdown-toc-generator
 
-Zero-dependency Python CLI to insert/update a table of contents in Markdown files from their headings. Stdlib only — no dependencies.
+Zero-dependency CLI tool that generates and updates Markdown table of contents from headings. Stdlib-only, fast, zero deps.
 
 ## Features
 
-- **Zero dependencies** — pure Python standard library
-- **Inserts or updates** TOC between `<!-- toc -->` and `<!-- tocstop -->` markers
-- **Configurable heading levels** — include only H1–H3, or H2–H6, etc.
-- **GitHub-style anchors** — matches GitHub's anchor generation
-- **Dry-run mode** — preview changes before writing
-- **Single file or batch** — process one file or many at once
-- **Print TOC to stdout** — use in scripts/pipelines
+- **Zero dependencies** — Pure Python standard library only
+- **Idempotent** — Run repeatedly, only updates when headings change
+- **GitHub-compatible anchors** — Uses GitHub's slug algorithm for links
+- **Flexible heading range** — Include only H2-H3, H1-H6, or any range
+- **Recursive directory processing** — Process entire docs folders at once
+- **Dry-run mode** — Preview changes before writing
+- **TOC removal** -- Remove existing TOC with `--remove`
+- **Single file or batch** — Works on one file or entire directories
 
 ## Installation
 
 ```bash
-# No install needed — run directly
+# No installation needed - run directly with Python
 python toc_gen.py README.md
 
-# Or install as a CLI tool
+# Or install via pip for the `markdown-toc` command
 pip install -e .
-# Then: markdown-toc README.md
 ```
 
-## Usage
+## Quick Start
 
 ```bash
 # Update TOC in a single file
 python toc_gen.py README.md
 
-# Process multiple files
-python toc_gen.py docs/*.md
+# Process all .md files in a directory recursively
+python toc_gen.py docs/ -r
 
-# Only H2–H3 headings
+# Only include H2 and H3 headings
 python toc_gen.py README.md --min-level 2 --max-level 3
 
-# Custom markers
-python toc_gen.py README.md --marker-start "<!-- toc:start -->" --marker-end "<!-- toc:end -->"
-
-# Dry run (preview changes)
+# Preview changes without writing
 python toc_gen.py README.md --dry-run
 
-# Print TOC to stdout (don't modify file)
-python toc_gen.py README.md --print-toc
+# Remove existing TOC
+python toc_gen.py README.md --remove
 ```
 
-### With Click CLI (after `pip install -e .`)
+## CLI Options
 
-```bash
-markdown-toc README.md --min-level 2 --max-level 3 --dry-run
+```
+usage: toc_gen.py [-h] [-r] [--pattern PATTERN] [--min-level MIN_LEVEL]
+                  [--max-level MAX_LEVEL] [--dry-run] [--remove] [--preview]
+                  paths [paths ...]
+
+Generate/update Markdown Table of Contents from headings. Zero dependencies, stdlib only.
+
+positional arguments:
+  paths                 Files or directories to process
+
+options:
+  -h, --help            show this help message and exit
+  -r, --recursive       Process directories recursively
+  --pattern PATTERN     File pattern (default: *.md)
+  --min-level MIN_LEVEL Minimum heading level (default: 1)
+  --max-level MAX_LEVEL Maximum heading level (default: 6)
+  --dry-run             Preview changes without writing
+  --remove              Remove existing TOC instead of updating
+  --preview             Show generated TOC for first file without writing
+  --version             show program's version number and exit
 ```
 
 ## How It Works
 
-1. Scans the Markdown file for ATX headings (`#` through `######`)
-2. Generates GitHub-compatible anchors from heading text
-3. Builds a nested bullet-list TOC
-4. Inserts or replaces content between `<!-- toc -->` and `<!-- tocstop -->` markers
-5. If markers don't exist, inserts TOC after the first heading
+The tool inserts a TOC between two HTML comment markers:
 
-## Example
-
-**Before:**
 ```markdown
-# My Document
-
-## Introduction
-Content here.
-
-## Features
-### Feature A
-### Feature B
-
-## Conclusion
-```
-
-**After `python toc_gen.py README.md`:**
-```markdown
-# My Document
-
 <!-- toc -->
 - [Introduction](#introduction)
 - [Features](#features)
-  - [Feature A](#feature-a)
-  - [Feature B](#feature-b)
-- [Conclusion](#conclusion)
+  - [Fast](#fast)
+  - [Zero Dependencies](#zero-dependencies)
 <!-- tocstop -->
-
-## Introduction
-Content here.
-
-## Features
-### Feature A
-### Feature B
-
-## Conclusion
 ```
 
-## API Usage
+On subsequent runs, it replaces the content between these markers, preserving any manual edits outside them.
+
+## GitHub-Compatible Anchors
+
+Headings are converted to anchors using GitHub's algorithm:
+- Lowercase
+- Spaces/underscores → hyphens
+- Non-alphanumeric characters removed
+- Leading/trailing hyphens trimmed
+
+Example: `## Hello World!` → `#hello-world`
+
+## Python API
 
 ```python
-from toc_gen import extract_headings, generate_toc, insert_toc, process_file
+from toc_gen import process_file, parse_headings, generate_toc
 
-content = Path('README.md').read_text()
-headings = extract_headings(content)
-toc = generate_toc(headings, min_level=1, max_level=3)
-new_content = insert_toc(content, toc)
-Path('README.md').write_text(new_content)
+# Process a file
+changed, msg = process_file(Path("README.md"))
+
+# Or use lower-level functions
+content = Path("README.md").read_text()
+headings = parse_headings(content)
+toc = generate_toc(headings, min_level=2, max_level=3)
 ```
-
-Or process files directly:
-```python
-from toc_gen import process_file
-from pathlib import Path
-
-process_file(Path('README.md'), min_level=1, max_level=6)
-```
-
-## Markers
-
-Default markers:
-- Start: `<!-- toc -->`
-- End: `<!-- tocstop -->`
-
-Customize with `--marker-start` and `--marker-end`.
 
 ## Requirements
 
-- Python 3.8+
+- Python 3.7+
 - No external dependencies
 
 ## License
 
-MIT — see [LICENSE](LICENSE)
+MIT License - see [LICENSE](LICENSE) for details.
 
----
+## Support
 
-**Tip:** Add `<!-- toc -->` and `<!-- tocstop -->` to your Markdown templates to auto-maintain TOCs in CI/CD.
+If this tool saves you time, consider [buying the Gumroad version](https://contentwave2.gumroad.com/l/markdown-toc-generator) ($12) which includes:
+- Click-based CLI with colored output
+- Shell completions (bash, zsh, fish)
+- GitHub Actions workflow for CI
+- Priority support
 
-**Tip:** Use `--print-toc` in CI to generate a TOC for README badges or sidebar generation.
+**Solana USDC tips welcome:** `49NHJ5aUPpVwjMrHzgJt7pcYPCi7cxHUXVoEhgBPrAgE`

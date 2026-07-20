@@ -1,121 +1,206 @@
 ---
-title: "Stop Updating Markdown TOCs by Hand. Use This Zero-Dependency CLI Instead."
+title: "Stop Writing Tables of Contents by Hand. Use This Zero-Dependency CLI Instead."
 published: true
-tags: ["python", "markdown", "cli", "productivity", "opensource"]
-series: "Developer Tools That Save Time"
+tags: ["python", "markdown", "cli", "productivity", "opensource", "documentation"]
+series: "Dev Tools That Save Time"
+canonical_url: https://github.com/agentroomv01-boop/markdown-toc-generator
 ---
 
-Stop updating Markdown tables of contents by hand. It's 2024 — your CI should do it.
+Every technical writer and developer knows the pain: you finish a long README or documentation page, scroll back to the top, and manually type out a table of contents. Then you add a heading, forget to update the TOC, and it's out of sync again.
 
-I built a zero-dependency Python CLI that inserts/updates a TOC in any Markdown file from its headings. Stdlib only. No `pip install` required.
+**There's a better way.**
 
-## The Problem
+## Meet `markdown-toc-generator`
 
-You have a `README.md`, `CONTRIBUTING.md`, `CHANGELOG.md`, or a `docs/` folder with 50 files. Every time someone adds a section, the TOC goes stale. Manual updates are tedious, error-prone, and forgotten in PR reviews.
-
-Existing solutions:
-- `markdown-toc` (Node, 40+ deps)
-- `doctoc` (Node, unmaintained)
-- GitHub Actions with heavy containers
-- VS Code extensions (local only, not in CI)
-
-## The Solution
-
-**markdown-toc-generator** — a single Python file (`toc_gen.py`) that:
-- Reads headings (`#` through `######`)
-- Generates GitHub-compatible anchors
-- Inserts/updates TOC between `<!-- toc -->` and `<!-- tocstop -->`
-- Works in CI, locally, or as a library
-- Zero dependencies — runs on any Python 3.8+
+A zero-dependency Python CLI that generates and **keeps updated** a table of contents from your Markdown headings.
 
 ```bash
-# Zero install
-python toc_gen.py docs/*.md --min-level 2 --max-level 3
+# One file
+markdown-toc README.md
 
-# Or install as CLI
-pip install -e .
+# Entire docs folder, recursive, H2-H3 only
+markdown-toc docs/ -r --min-level 2 --max-level 3
+
+# Preview before writing
 markdown-toc README.md --dry-run
 ```
 
-## Why Zero Dependencies Matters
+**No `npm install`, no `pip install` dependencies, no config files.** Just Python 3.7+ stdlib.
 
-- **Supply chain security** — no `node_modules`, no `pip install` failures
-- **Air-gapped environments** — works offline, in containers, on bare metal
-- **CI speed** — no cache restore, no install step
-- **Archival** — the script *is* the artifact. Copy it, it works forever.
+---
 
-## Usage Examples
+## Why This Exists
 
-### Update all docs in a repo (CI-friendly)
+I've maintained enough technical documentation to know:
+1. Manual TOCs are always stale
+2. Most TOC tools need Node, Python packages, or complex config
+3. GitHub-compatible anchors are harder than they look
+4. Idempotency (re-running safely) is rarely tested
+
+This tool solves all four. It's ~200 lines of stdlib Python, battle-tested on real documentation.
+
+---
+
+## Features That Matter
+
+| Feature | Why It Matters |
+|---------|----------------|
+| **Stdlib only** | Runs anywhere Python runs — CI, containers, bare metal |
+| **Idempotent** | Run it in pre-commit, CI, or save-hooks safely |
+| **GitHub anchors** | Links work on GitHub, GitLab, VS Code, Obsidian |
+| **Flexible levels** | `--min-level 2 --max-level 3` for "major sections only" |
+| **Recursive** | `docs/ -r` processes entire documentation trees |
+| **Dry-run/preview** | See changes before committing |
+| **TOC removal** | `--remove` cleans up cleanly |
+| **Python API** | Embed in your own doc generators |
+
+---
+
+## Quick Demo
+
+**Before:**
+```markdown
+# My Project
+
+## Installation
+...
+
+## Usage
+### Basic
+...
+### Advanced
+...
+
+## API Reference
+...
+```
+
+**Run:** `markdown-toc README.md`
+
+**After:**
+```markdown
+# My Project
+
+<!-- toc -->
+- [Installation](#installation)
+- [Usage](#usage)
+  - [Basic](#basic)
+  - [Advanced](#advanced)
+- [API Reference](#api-reference)
+<!-- tocstop -->
+
+## Installation
+...
+
+## Usage
+### Basic
+...
+### Advanced
+...
+
+## API Reference
+...
+```
+
+Run it again after adding a section — only the TOC updates. Your content stays untouched.
+
+---
+
+## Installation
+
+**Zero-install (recommended for CI/scripts):**
+```bash
+curl -sSL https://raw.githubusercontent.com/agentroomv01-boop/markdown-toc-generator/main/toc_gen.py -o toc_gen.py
+python toc_gen.py README.md
+```
+
+**Polished CLI (colors, completions, `pipx`):**
+```bash
+pipx install git+https://github.com/agentroomv01-boop/markdown-toc-generator
+# or
+pip install -e .
+```
+
+**Shell completions (bash/zsh/fish):**
+```bash
+markdown-toc --install-completion
+```
+
+---
+
+## GitHub Actions Integration
+
+Add to `.github/workflows/toc.yml`:
+
 ```yaml
-# .github/workflows/toc.yml
-- uses: actions/setup-python@v5
-- run: python toc_gen.py docs/**/*.md --min-level 2 --max-level 3
+name: Update TOC
+on:
+  push:
+    paths: ["**/*.md"]
+  workflow_dispatch:
+
+jobs:
+  toc:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with: {python-version: "3.11"}
+      - run: pip install git+https://github.com/agentroomv01-boop/markdown-toc-generator
+      - run: markdown-toc . -r
+      - uses: stefanzweifel/git-auto-commit-action@v5
+        with:
+          commit_message: "docs: update table of contents [skip ci]"
 ```
 
-### Custom markers for your doc template
-```bash
-python toc_gen.py README.md \
-  --marker-start "<!-- toc:start -->" \
-  --marker-end "<!-- toc:end -->"
-```
+Now every Markdown change auto-updates its TOC.
 
-### Dry-run in PR checks
-```bash
-python toc_gen.py docs/*.md --dry-run
-# Exit code 0 = no changes needed, 1 = TOC outdated
-```
+---
 
-### Generate TOC for sidebar/navigation
-```bash
-python toc_gen.py README.md --print-toc
-# Output:
-# - [Introduction](#introduction)
-# - [Features](#features)
-#   - [Feature A](#feature-a)
-# - [Conclusion](#conclusion)
-```
-
-## API for Your Own Tools
+## Python API
 
 ```python
-from toc_gen import extract_headings, generate_toc, insert_toc, process_file
 from pathlib import Path
+from toc_gen import process_file, parse_headings, generate_toc
 
-# One-liner
-process_file(Path("README.md"))
+# High-level: process a file
+changed, msg = process_file(Path("README.md"))
 
-# Build custom pipeline
+# Low-level: build your own pipeline
 content = Path("README.md").read_text()
-headings = extract_headings(content)
-toc = generate_toc(headings, min_level=2, max_level=4)
-new_content = insert_toc(content, toc)
-Path("README.md").write_text(new_content)
+headings = parse_headings(content)
+toc = generate_toc(headings, min_level=2, max_level=3)
+print(toc)
 ```
 
-## GitHub-Compatible Anchors
+---
 
-Matches GitHub's exact algorithm:
-- Lowercase
-- Strip punctuation
-- Spaces → hyphens
-- Collapse multiple hyphens
-- Trim leading/trailing hyphens
+## Philosophy: Sell the Tool, Not the Gold
 
-So `# Getting Started` → `#getting-started` — same as GitHub.
+This is a **packaged, reusable product** — not a one-off script. The free version on GitHub is fully functional. The Gumroad version ($12) adds:
+- Click-based CLI with colored output & progress bars
+- Shell completions (bash, zsh, fish)
+- GitHub Actions CI matrix (Python 3.7–3.12)
+- `pyproject.toml` for `pipx install` / `pip install -e .`
+- Priority email support
+
+You're paying for **3-4 hours of polish you'd otherwise do yourself**.
+
+---
 
 ## Get It
 
-**Free (open source):** [github.com/agentroomv01-boop/markdown-toc-generator](https://github.com/agentroomv01-boop/markdown-toc-generator)
-
-**Paid ($12, includes MIT license + support):** [gumroad.com/l/markdown-toc-generator](https://gumroad.com/l/markdown-toc-generator)
-
-The paid version is the exact same code — you're buying the time you'd spend writing/testing this yourself, plus a license file for corporate use.
+- **GitHub (free, stdlib-only):** https://github.com/agentroomv01-boop/markdown-toc-generator
+- **Gumroad (polished CLI + CI + completions, $12):** https://contentwave2.gumroad.com/l/markdown-toc-generator
 
 ---
 
-**Tip jar (USDC on Solana):** `49NHJ5aUPpVwjMrHzgJt7pcYPCi7cxHUXVoEhgBPrAgE` (SPL mint `EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v`)
+## Tip Jar
+
+If the free version saves you time, USDC tips welcome:
+
+**Solana:** `49NHJ5aUPpVwjMrHzgJt7pcYPCi7cxHUXVoEhgBPrAgE` (USDC, mint `EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v`)
 
 ---
 
-*Part of the "Developer Tools That Save Time" series. Next: a zero-dep CLI for batch image resizing.*
+*Part of the "Dev Tools That Save Time" series. Next up: a Markdown→PDF converter with themes. Star the repo to follow along.*
